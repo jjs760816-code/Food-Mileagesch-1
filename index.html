@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>푸드 마일리지 계산기 · 우리 밥상의 여행 지도</title>
+<meta name="description" content="초등학생을 위한 푸드 마일리지(먹거리 이동거리) 계산기. 원산지를 지도에서 확인하고 무게(g)와 거리(km)로 푸드 마일리지를 계산해요.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&family=Gaegu:wght@700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#FBF7EE;            /* 종이 지도 느낌의 따뜻한 크림 */
+    --ink:#2C3A2E;           /* 깊은 초록빛 먹색 글자 */
+    --ink-soft:#5d6b5e;
+    --green:#2E9E5B;         /* 신선·로컬 */
+    --green-dk:#1f7a44;
+    --green-lt:#E8F5EC;
+    --blue:#2B7FC9;          /* 거리·여행 */
+    --blue-lt:#E5F0FA;
+    --warn:#E8632A;          /* 멀수록 주의·탄소 */
+    --warn-lt:#FCEBE2;
+    --soil:#8A5A2B;
+    --line:#e6ddca;
+    --card:#ffffff;
+    --shadow:0 2px 0 #efe7d4, 0 8px 22px rgba(60,50,20,.08);
+    --radius:18px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:'Gowun Dodum', 'Noto Sans KR', system-ui, sans-serif;
+    background:
+      radial-gradient(circle at 12% -5%, #fff7e3 0, transparent 40%),
+      radial-gradient(circle at 92% 0%, #eaf6ee 0, transparent 38%),
+      var(--bg);
+    color:var(--ink);
+    line-height:1.6;
+    -webkit-text-size-adjust:100%;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:18px 16px 60px}
+
+  /* ===== 헤더 ===== */
+  header.hero{
+    text-align:center;padding:26px 16px 6px;
+  }
+  .badge-top{
+    display:inline-block;font-family:'Gaegu',cursive;color:var(--warn);
+    background:var(--warn-lt);padding:4px 16px;border-radius:999px;
+    font-size:17px;transform:rotate(-2deg);margin-bottom:8px;
+  }
+  h1{
+    font-family:'Jua',sans-serif;font-weight:400;
+    font-size:clamp(30px,6vw,52px);line-height:1.15;margin:.1em 0;
+    color:var(--green-dk);letter-spacing:-.5px;
+  }
+  h1 .em{color:var(--warn)}
+  .sub{font-size:clamp(15px,3.4vw,20px);color:var(--ink-soft);margin:6px 0 2px}
+  .sub b{color:var(--blue);font-weight:700}
+
+  /* ===== 설명 박스 ===== */
+  details.info{
+    background:var(--card);border:2px solid var(--line);border-radius:var(--radius);
+    margin:18px 0;box-shadow:var(--shadow);overflow:hidden;
+  }
+  details.info>summary{
+    cursor:pointer;list-style:none;padding:16px 20px;font-family:'Jua',sans-serif;
+    font-size:18px;color:var(--green-dk);display:flex;align-items:center;gap:10px;
+  }
+  details.info>summary::-webkit-details-marker{display:none}
+  details.info>summary .chev{margin-left:auto;transition:.2s;color:var(--ink-soft)}
+  details.info[open]>summary .chev{transform:rotate(180deg)}
+  .info-body{padding:2px 22px 22px;font-size:15.5px;color:var(--ink)}
+  .info-body h3{font-family:'Jua',sans-serif;color:var(--blue);margin:18px 0 6px;font-size:17px}
+  .info-body .formula{
+    background:var(--blue-lt);border:1.5px dashed #b6d6f0;border-radius:14px;
+    padding:14px 16px;margin:10px 0;text-align:center;font-size:17px;
+  }
+  .info-body .formula b{color:var(--blue);font-family:'Jua',sans-serif}
+  .info-body ol{margin:6px 0 0;padding-left:20px}
+  .info-body ol li{margin:5px 0}
+  .info-body .tip{background:var(--green-lt);border-radius:12px;padding:10px 14px;margin-top:12px;font-family:'Gaegu',cursive;font-size:17px;color:var(--green-dk)}
+
+  /* ===== 도구 막대 ===== */
+  .toolbar{
+    display:flex;flex-wrap:wrap;gap:10px;align-items:center;
+    background:var(--card);border:2px solid var(--line);border-radius:var(--radius);
+    padding:12px 14px;margin-bottom:16px;box-shadow:var(--shadow);
+  }
+  .toolbar .grp{display:flex;align-items:center;gap:8px}
+  .toolbar label{font-size:14px;color:var(--ink-soft)}
+  .toolbar .spacer{flex:1 1 12px}
+  select,input{font-family:inherit}
+  .btn{
+    font-family:'Jua',sans-serif;border:none;border-radius:12px;cursor:pointer;
+    padding:9px 14px;font-size:15px;transition:transform .06s, filter .15s;
+    box-shadow:0 2px 0 rgba(0,0,0,.08);
+  }
+  .btn:active{transform:translateY(1px)}
+  .btn-green{background:var(--green);color:#fff}
+  .btn-blue{background:var(--blue);color:#fff}
+  .btn-warn{background:var(--warn);color:#fff}
+  .btn-ghost{background:#f3eedd;color:var(--ink)}
+  .dest-select{
+    border:2px solid var(--line);border-radius:12px;padding:8px 10px;font-size:15px;
+    background:#fff;color:var(--ink)
+  }
+
+  /* ===== 본문 2단 ===== */
+  .grid{display:grid;grid-template-columns:1.35fr 1fr;gap:18px;align-items:start}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+
+  .panel-title{
+    font-family:'Jua',sans-serif;font-size:20px;color:var(--green-dk);
+    display:flex;align-items:center;gap:10px;margin:2px 4px 12px;
+  }
+  .panel-title .num{background:var(--green);color:#fff;width:30px;height:30px;border-radius:50%;
+    display:grid;place-items:center;font-size:16px}
+
+  /* ===== 입력 행(카드) ===== */
+  .rows{display:flex;flex-direction:column;gap:10px}
+  .foodrow{
+    background:var(--card);border:2px solid var(--line);border-radius:16px;
+    padding:12px 12px 12px 14px;display:flex;flex-wrap:wrap;gap:10px 12px;align-items:flex-end;
+    box-shadow:0 1px 0 #efe7d4;position:relative;
+  }
+  .foodrow.active{border-color:#cfe6d6}
+  .foodrow .idx{
+    position:absolute;left:-10px;top:-10px;background:var(--blue);color:#fff;
+    width:26px;height:26px;border-radius:50%;display:grid;place-items:center;
+    font-family:'Jua',sans-serif;font-size:14px;box-shadow:0 2px 4px rgba(0,0,0,.15)
+  }
+  .field{display:flex;flex-direction:column;gap:3px}
+  .field>span{font-size:12px;color:var(--ink-soft);padding-left:2px}
+  .field input, .field select{
+    border:2px solid var(--line);border-radius:11px;padding:9px 10px;font-size:15px;
+    background:#fff;color:var(--ink);width:100%;
+  }
+  .field input:focus, .field select:focus{outline:none;border-color:var(--blue)}
+  .f-name{flex:1 1 130px;min-width:110px}
+  .f-origin{flex:1 1 150px;min-width:130px}
+  .f-km{flex:0 0 92px}
+  .f-g{flex:0 0 84px}
+  .f-trans{flex:0 0 110px}
+  .f-name input{font-weight:600}
+  .km-input{text-align:right}
+  .g-input{text-align:right}
+
+  .result-chip{
+    margin-left:auto;flex:0 0 auto;text-align:right;min-width:104px;
+    background:var(--green-lt);border-radius:12px;padding:7px 12px;
+  }
+  .result-chip.far{background:var(--warn-lt)}
+  .result-chip .big{font-family:'Jua',sans-serif;font-size:18px;color:var(--green-dk);line-height:1.1}
+  .result-chip.far .big{color:var(--warn)}
+  .result-chip .unit{font-size:11px;color:var(--ink-soft)}
+  .result-chip .co2{font-size:11px;color:var(--ink-soft);margin-top:2px}
+  .row-clear{
+    position:absolute;right:8px;top:8px;border:none;background:transparent;
+    color:#c3b9a0;font-size:18px;cursor:pointer;line-height:1;padding:2px 4px;border-radius:8px
+  }
+  .row-clear:hover{background:#f3eedd;color:var(--warn)}
+
+  .search-box{flex-basis:100%;display:none;gap:8px;align-items:center;
+    background:var(--blue-lt);border-radius:12px;padding:8px 10px;margin-top:2px}
+  .search-box.show{display:flex;flex-wrap:wrap}
+  .search-box input{flex:1 1 160px;border:2px solid #c9e0f3;border-radius:10px;padding:8px 10px;font-size:14px}
+  .search-box .msg{font-size:13px;color:var(--blue);flex-basis:100%}
+
+  /* ===== 지도 ===== */
+  #map{height:330px;border-radius:16px;border:2px solid var(--line);box-shadow:var(--shadow);background:#dfe9f3}
+  .map-fallback{height:330px;border-radius:16px;border:2px dashed #c9bfa6;display:grid;place-items:center;
+    text-align:center;color:var(--ink-soft);padding:20px;background:#f6efdd}
+  .map-note{font-size:12.5px;color:var(--ink-soft);margin:8px 4px 0;text-align:center}
+
+  /* ===== 총합(여권 도장) ===== */
+  .total{
+    margin-top:18px;background:linear-gradient(180deg,#fff, #fbf4e6);
+    border:2.5px solid var(--green);border-radius:22px;padding:20px 22px;
+    box-shadow:var(--shadow);position:relative;overflow:hidden;
+  }
+  .total .stamp{
+    position:absolute;right:-18px;top:-18px;width:120px;height:120px;border:4px double var(--warn);
+    border-radius:50%;transform:rotate(-14deg);opacity:.20;pointer-events:none;
+    display:grid;place-items:center;color:var(--warn);font-family:'Jua',sans-serif;
+    font-size:15px;text-align:center;line-height:1.1
+  }
+  .total h2{font-family:'Jua',sans-serif;color:var(--green-dk);font-size:21px;margin:0 0 4px;display:flex;align-items:center;gap:8px}
+  .total-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:12px}
+  .stat{background:#fff;border:2px solid var(--line);border-radius:16px;padding:14px 16px;text-align:center}
+  .stat .lab{font-size:13px;color:var(--ink-soft)}
+  .stat .val{font-family:'Jua',sans-serif;font-size:clamp(22px,5vw,30px);color:var(--green-dk);line-height:1.15}
+  .stat .val small{font-size:14px;color:var(--ink-soft);font-family:'Gowun Dodum'}
+  .stat.km .val{color:var(--blue)}
+  .stat.co2 .val{color:var(--warn)}
+  .stat.far .val{font-size:clamp(17px,4vw,22px);color:var(--soil)}
+  .verdict{margin-top:14px;background:var(--green-lt);border-radius:14px;padding:14px 16px;
+    font-family:'Gaegu',cursive;font-size:clamp(16px,3.6vw,19px);color:var(--green-dk)}
+  .verdict.far{background:var(--warn-lt);color:var(--warn)}
+
+  footer{margin-top:30px;text-align:center;color:var(--ink-soft);font-size:13px;line-height:1.7}
+  footer a{color:var(--blue)}
+
+  @media print{
+    .toolbar,.search-box,.row-clear,details.info,.map-note,footer .noprint{display:none!important}
+    body{background:#fff}
+    .foodrow,.total,#map{box-shadow:none}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="badge-top">생명과 환경을 생각하는 먹거리</div>
+    <h1>푸드 마일리지 <span class="em">계산기</span></h1>
+    <p class="sub">우리 밥상은 <b>얼마나 멀리서</b> 왔을까? · 먹거리의 여행 거리를 계산해 봐요 🌍</p>
+  </header>
+
+  <details class="info">
+    <summary>🤔 푸드 마일리지가 뭐예요? · 사용 방법 <span class="chev">▾</span></summary>
+    <div class="info-body">
+      <p><b>푸드 마일리지(Food Mileage)</b>는 ‘먹거리의 이동 거리’예요. 농장·바다에서 키운 먹거리가 우리 식탁까지 오는 데 <b>얼마나 멀리, 얼마나 많이</b> 옮겨졌는지를 나타내요. 1990년대 영국의 팀 랭 교수가 만든 개념이에요.</p>
+      <div class="formula">푸드 마일리지 = <b>먹거리 무게(톤)</b> &nbsp;×&nbsp; <b>이동 거리(km)</b></div>
+      <p>이 계산기는 무게를 <b>g(그램)</b>으로 적으면 자동으로 톤으로 바꿔 계산해요. (1톤 = 1,000,000g)</p>
+      <h3>왜 중요할까요?</h3>
+      <p>먼 곳에서 트럭·배·비행기로 먹거리를 옮기면 <b>이산화탄소(CO₂)</b>가 많이 나와 기후위기를 부추겨요. 그래서 우리 동네에서 난 <b>지역 먹거리(로컬푸드)</b>를 먹으면 푸드 마일리지를 줄일 수 있어요. 🌱</p>
+      <h3>사용 방법</h3>
+      <ol>
+        <li>아래 줄에 먹거리 재료 이름을 적어요. (예: 밀가루, 바나나)</li>
+        <li><b>원산지</b>를 고르면 거리(km)가 자동으로 채워지고 지도에 표시돼요. 목록에 없으면 <b>🔎 직접 찾기</b>로 검색해요.</li>
+        <li>그 재료의 <b>무게(g)</b>를 적어요. (포장지의 g 표시를 보면 좋아요)</li>
+        <li>운송수단을 고르면 탄소 배출량도 대략 알려줘요.</li>
+        <li>맨 아래에서 <b>총 푸드 마일리지</b>를 확인해요!</li>
+      </ol>
+      <div class="tip">💡 과자처럼 재료가 여러 가지인 식품은 재료마다 원산지가 달라요. 한 줄에 한 재료씩 적어 보세요.</div>
+    </div>
+  </details>
+
+  <div class="toolbar">
+    <div class="grp">
+      <label for="dest">우리 학교 위치</label>
+      <select id="dest" class="dest-select"></select>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn btn-ghost" id="exImport">📦 예시 · 수입 과자</button>
+    <button class="btn btn-ghost" id="exLocal">🌾 예시 · 우리 지역 밥상</button>
+    <button class="btn btn-warn" id="clearAll">전체 지우기</button>
+    <button class="btn btn-blue" id="printBtn">🖨️ 인쇄 / 저장</button>
+  </div>
+
+  <div class="grid">
+    <section>
+      <div class="panel-title"><span class="num">1</span> 먹거리 재료 적기 (최대 10줄)</div>
+      <div class="rows" id="rows"></div>
+    </section>
+
+    <section>
+      <div class="panel-title"><span class="num">2</span> 먹거리의 여행 지도</div>
+      <div id="mapHolder"><div id="map"></div></div>
+      <p class="map-note">📍 빨간 깃발은 우리 학교, 동그라미는 먹거리가 출발한 곳이에요. 선이 길수록 멀리서 왔어요.</p>
+    </section>
+  </div>
+
+  <div class="total" id="total">
+    <div class="stamp">FOOD<br>MILEAGE</div>
+    <h2>🧮 오늘 우리 밥상의 여행 결과</h2>
+    <div class="total-grid">
+      <div class="stat"><div class="lab">총 푸드 마일리지</div><div class="val" id="tMileage">0 <small>t·km</small></div></div>
+      <div class="stat km"><div class="lab">먹거리가 달린 총 거리</div><div class="val" id="tKm">0 <small>km</small></div></div>
+      <div class="stat co2"><div class="lab">대략적인 탄소 배출(CO₂)</div><div class="val" id="tCo2">0 <small>g</small></div></div>
+      <div class="stat far"><div class="lab">가장 멀리서 온 재료</div><div class="val" id="tFar">–</div></div>
+    </div>
+    <div class="verdict" id="verdict">재료를 적으면 결과가 나타나요. 우리 밥상의 여행을 시작해 볼까요? 🚜</div>
+  </div>
+
+  <footer>
+    <p class="noprint">🌱 이 계산기는 수업·교육용으로 누구나 자유롭게 쓸 수 있어요. 거리는 두 지점을 잇는 직선(대원) 거리라 실제 운송 경로와 조금 다를 수 있어요.</p>
+    <p>푸드 마일리지 개념 출처: 한국농정신문 · 지도 © OpenStreetMap 기여자</p>
+  </footer>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+(function(){
+  "use strict";
+
+  /* ---------- 원산지 데이터베이스 ---------- */
+  var ORIGINS = [
+    {g:"🇰🇷 우리나라", items:[
+      {k:"gwangju",  n:"광주",          lat:35.16, lng:126.85},
+      {k:"damyang",  n:"전남 담양",     lat:35.32, lng:126.99},
+      {k:"naju",     n:"전남 나주",     lat:35.02, lng:126.71},
+      {k:"haenam",   n:"전남 해남",     lat:34.57, lng:126.60},
+      {k:"yeong",    n:"전남 영광",     lat:35.28, lng:126.51},
+      {k:"sinan",    n:"전남 신안",     lat:34.83, lng:126.11},
+      {k:"jeonju",   n:"전북 전주",     lat:35.82, lng:127.15},
+      {k:"jeju",     n:"제주",          lat:33.49, lng:126.53},
+      {k:"andong",   n:"경북 안동",     lat:36.57, lng:128.73},
+      {k:"yeongdeok",n:"경북 영덕",     lat:36.42, lng:129.37},
+      {k:"tongyeong",n:"경남 통영",     lat:34.85, lng:128.43},
+      {k:"hoeng",    n:"강원 횡성",     lat:37.49, lng:127.98},
+      {k:"asan",     n:"충남 아산",     lat:36.79, lng:127.00},
+      {k:"seoul",    n:"서울",          lat:37.57, lng:126.98},
+      {k:"busan",    n:"부산",          lat:35.18, lng:129.08},
+      {k:"icheon",   n:"경기 이천",     lat:37.27, lng:127.44}
+    ]},
+    {g:"🌏 아시아", items:[
+      {k:"china",    n:"중국(베이징)",      lat:39.90, lng:116.40},
+      {k:"japan",    n:"일본(도쿄)",        lat:35.68, lng:139.69},
+      {k:"vietnam",  n:"베트남(하노이)",    lat:21.03, lng:105.85},
+      {k:"thailand", n:"태국(방콕)",        lat:13.76, lng:100.50},
+      {k:"philip",   n:"필리핀(마닐라)",    lat:14.60, lng:120.98},
+      {k:"indonesia",n:"인도네시아(자카르타)",lat:-6.21,lng:106.85},
+      {k:"india",    n:"인도(뉴델리)",      lat:28.61, lng:77.21},
+      {k:"malaysia", n:"말레이시아",        lat:3.14,  lng:101.69}
+    ]},
+    {g:"🌎 아메리카", items:[
+      {k:"usa_w",   n:"미국 서부(캘리포니아)", lat:36.78, lng:-119.42},
+      {k:"usa_e",   n:"미국 동부(뉴욕)",      lat:40.71, lng:-74.01},
+      {k:"canada",  n:"캐나다(밴쿠버)",       lat:49.28, lng:-123.12},
+      {k:"mexico",  n:"멕시코",              lat:19.43, lng:-99.13},
+      {k:"brazil",  n:"브라질",              lat:-15.79,lng:-47.88},
+      {k:"chile",   n:"칠레",                lat:-33.45,lng:-70.67},
+      {k:"peru",    n:"페루",                lat:-12.05,lng:-77.04},
+      {k:"ecuador", n:"에콰도르",            lat:-0.18, lng:-78.47}
+    ]},
+    {g:"🌍 유럽·오세아니아", items:[
+      {k:"australia",n:"호주(시드니)",   lat:-33.87,lng:151.21},
+      {k:"nz",      n:"뉴질랜드",        lat:-36.85,lng:174.76},
+      {k:"norway",  n:"노르웨이",        lat:59.91, lng:10.75},
+      {k:"nether",  n:"네덜란드",        lat:52.37, lng:4.90},
+      {k:"spain",   n:"스페인",          lat:40.42, lng:-3.70},
+      {k:"italy",   n:"이탈리아",        lat:41.90, lng:12.50},
+      {k:"france",  n:"프랑스",          lat:48.86, lng:2.35},
+      {k:"germany", n:"독일",            lat:52.52, lng:13.40},
+      {k:"uk",      n:"영국",            lat:51.51, lng:-0.13},
+      {k:"russia",  n:"러시아(모스크바)", lat:55.75, lng:37.62},
+      {k:"turkey",  n:"튀르키예",        lat:39.93, lng:32.86},
+      {k:"egypt",   n:"이집트",          lat:30.04, lng:31.24}
+    ]}
+  ];
+  var BYKEY = {};
+  ORIGINS.forEach(function(grp){ grp.items.forEach(function(it){ BYKEY[it.k]=it; }); });
+
+  var DEST_PRESETS = [
+    {k:"gwangju", n:"광주 (신창초)", lat:35.190, lng:126.830},
+    {k:"seoul",   n:"서울",   lat:37.57, lng:126.98},
+    {k:"busan",   n:"부산",   lat:35.18, lng:129.08},
+    {k:"daegu",   n:"대구",   lat:35.87, lng:128.60},
+    {k:"daejeon", n:"대전",   lat:36.35, lng:127.38},
+    {k:"incheon", n:"인천",   lat:37.46, lng:126.71},
+    {k:"jeju",    n:"제주",   lat:33.49, lng:126.53}
+  ];
+  var DEST = DEST_PRESETS[0];
+
+  var TRANSPORT = {
+    truck:{label:"🚚 트럭", factor:120},
+    train:{label:"🚄 기차", factor:30},
+    ship: {label:"🚢 배",   factor:15},
+    air:  {label:"✈️ 비행기", factor:600}
+  };
+
+  var ROW_COUNT = 10;
+  var rows = []; // {name, originKey, custom:{n,lat,lng}|null, km, g, trans}
+
+  /* ---------- 도우미 ---------- */
+  function haversine(a,b){
+    var R=6371, rad=function(d){return d*Math.PI/180;};
+    var dLat=rad(b.lat-a.lat), dLng=rad(b.lng-a.lng);
+    var h=Math.sin(dLat/2)*Math.sin(dLat/2)+
+          Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(dLng/2)*Math.sin(dLng/2);
+    return Math.round(2*R*Math.asin(Math.sqrt(h)));
+  }
+  function comma(n){ return n.toLocaleString('ko-KR'); }
+  function fmtMileage(v){ // t·km
+    if(v===0) return "0";
+    if(v>=100) return comma(Math.round(v));
+    if(v>=10)  return v.toFixed(1);
+    if(v>=1)   return v.toFixed(2);
+    if(v>=0.01)return v.toFixed(3);
+    return v.toFixed(4);
+  }
+  function fmtCo2(g){ // grams
+    if(g>=1000) return (g/1000).toFixed(g>=10000?0:1)+" <small>kg</small>";
+    return comma(Math.round(g))+" <small>g</small>";
+  }
+  function defaultTransport(km){ return km>1500 ? "ship" : "truck"; }
+
+  /* ---------- 행 만들기 ---------- */
+  function originOptions(selected){
+    var html='<option value="">— 원산지 선택 —</option>';
+    ORIGINS.forEach(function(grp){
+      html+='<optgroup label="'+grp.g+'">';
+      grp.items.forEach(function(it){
+        html+='<option value="'+it.k+'"'+(selected===it.k?' selected':'')+'>'+it.n+'</option>';
+      });
+      html+='</optgroup>';
+    });
+    html+='<option value="__custom"'+(selected==="__custom"?' selected':'')+'>🔎 직접 찾기…</option>';
+    return html;
+  }
+  function transOptions(sel){
+    var h='';
+    for(var k in TRANSPORT){ h+='<option value="'+k+'"'+(sel===k?' selected':'')+'>'+TRANSPORT[k].label+'</option>'; }
+    return h;
+  }
+
+  function buildRows(){
+    var box=document.getElementById('rows');
+    box.innerHTML='';
+    for(var i=0;i<ROW_COUNT;i++){
+      rows[i]=rows[i]||{name:"",originKey:"",custom:null,km:"",g:"",trans:"truck"};
+      var r=rows[i];
+      var el=document.createElement('div');
+      el.className='foodrow';
+      el.dataset.i=i;
+      el.innerHTML=
+        '<span class="idx">'+(i+1)+'</span>'+
+        '<button class="row-clear" title="이 줄 지우기" data-act="clear">✕</button>'+
+        '<label class="field f-name"><span>재료 이름</span>'+
+          '<input type="text" data-f="name" placeholder="예: 바나나" value="'+escapeHtml(r.name)+'"></label>'+
+        '<label class="field f-origin"><span>원산지</span>'+
+          '<select data-f="origin">'+originOptions(r.originKey)+'</select></label>'+
+        '<label class="field f-km"><span>거리(km)</span>'+
+          '<input class="km-input" type="number" inputmode="numeric" min="0" data-f="km" placeholder="0" value="'+(r.km!==""?r.km:"")+'"></label>'+
+        '<label class="field f-g"><span>무게(g)</span>'+
+          '<input class="g-input" type="number" inputmode="numeric" min="0" data-f="g" placeholder="0" value="'+(r.g!==""?r.g:"")+'"></label>'+
+        '<label class="field f-trans"><span>운송수단</span>'+
+          '<select data-f="trans">'+transOptions(r.trans)+'</select></label>'+
+        '<div class="result-chip" data-chip><div class="big">0</div><div class="unit">t·km</div><div class="co2"></div></div>'+
+        '<div class="search-box" data-search>'+
+          '<input type="text" data-f="q" placeholder="나라·도시 이름으로 찾기 (예: 베트남 다낭)">'+
+          '<button class="btn btn-blue" data-act="search">찾기</button>'+
+          '<span class="msg" data-msg></span>'+
+        '</div>';
+      box.appendChild(el);
+      if(r.originKey==="__custom") el.querySelector('[data-search]').classList.add('show');
+    }
+    attachRowEvents();
+    recalc();
+  }
+
+  function escapeHtml(s){ return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+
+  function attachRowEvents(){
+    var box=document.getElementById('rows');
+    box.querySelectorAll('.foodrow').forEach(function(el){
+      var i=+el.dataset.i;
+      el.addEventListener('input', function(e){
+        var f=e.target.dataset.f; if(!f) return;
+        if(f==='name') rows[i].name=e.target.value;
+        else if(f==='km'){ rows[i].km=e.target.value; recalc(); }
+        else if(f==='g'){ rows[i].g=e.target.value; recalc(); }
+      });
+      el.addEventListener('change', function(e){
+        var f=e.target.dataset.f; if(!f) return;
+        if(f==='origin') onOrigin(i, e.target.value, el);
+        else if(f==='trans'){ rows[i].trans=e.target.value; recalc(); }
+      });
+      el.addEventListener('click', function(e){
+        var act=e.target.dataset.act;
+        if(act==='clear') clearRow(i);
+        else if(act==='search') doSearch(i, el);
+      });
+      el.addEventListener('keydown', function(e){
+        if(e.target.dataset.f==='q' && e.key==='Enter'){ e.preventDefault(); doSearch(i, el); }
+      });
+    });
+  }
+
+  function onOrigin(i, val, el){
+    var sb=el.querySelector('[data-search]');
+    if(val==='__custom'){
+      rows[i].originKey='__custom';
+      sb.classList.add('show');
+      var qel=sb.querySelector('[data-f=q]'); if(qel) qel.focus();
+      return;
+    }
+    sb.classList.remove('show');
+    rows[i].originKey=val;
+    rows[i].custom=null;
+    if(val && BYKEY[val]){
+      var km=haversine(DEST, BYKEY[val]);
+      rows[i].km=km;
+      rows[i].trans=defaultTransport(km);
+      el.querySelector('[data-f=km]').value=km;
+      el.querySelector('[data-f=trans]').value=rows[i].trans;
+    }
+    recalc();
+  }
+
+  function doSearch(i, el){
+    var q=el.querySelector('[data-f=q]').value.trim();
+    var msg=el.querySelector('[data-msg]');
+    if(!q){ msg.textContent='찾을 지역 이름을 적어 주세요.'; return; }
+    msg.textContent='🔎 찾는 중…';
+    var url='https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=ko&q='+encodeURIComponent(q);
+    fetch(url,{headers:{'Accept':'application/json'}})
+      .then(function(res){ return res.json(); })
+      .then(function(data){
+        if(!data || !data.length){ msg.textContent='못 찾았어요. 다른 이름으로 해 보세요.'; return; }
+        var p=data[0];
+        var place={n:(p.display_name||q).split(',')[0], lat:parseFloat(p.lat), lng:parseFloat(p.lon)};
+        rows[i].originKey='__custom';
+        rows[i].custom=place;
+        var km=haversine(DEST, place);
+        rows[i].km=km;
+        rows[i].trans=defaultTransport(km);
+        el.querySelector('[data-f=km]').value=km;
+        el.querySelector('[data-f=trans]').value=rows[i].trans;
+        msg.innerHTML='✅ <b>'+escapeHtml(place.n)+'</b> · 약 '+comma(km)+'km';
+        recalc();
+      })
+      .catch(function(){
+        msg.textContent='인터넷 연결을 확인해 주세요. 거리(km)를 직접 적어도 돼요.';
+      });
+  }
+
+  function originOf(r){
+    if(r.originKey==='__custom') return r.custom;
+    if(r.originKey && BYKEY[r.originKey]) return BYKEY[r.originKey];
+    return null;
+  }
+  function originName(r){
+    var o=originOf(r); return o? o.n : '';
+  }
+
+  function clearRow(i){
+    rows[i]={name:"",originKey:"",custom:null,km:"",g:"",trans:"truck"};
+    buildRows();
+  }
+  function clearAll(){
+    if(!confirm('모든 줄을 지울까요?')) return;
+    rows=[]; buildRows();
+  }
+
+  /* ---------- 계산 & 표시 ---------- */
+  function recalc(){
+    var totalMileage=0, totalKm=0, totalCo2=0, farName='–', farKm=-1, used=0;
+    var box=document.getElementById('rows');
+    box.querySelectorAll('.foodrow').forEach(function(el){
+      var i=+el.dataset.i, r=rows[i];
+      var km=parseFloat(r.km)||0, g=parseFloat(r.g)||0;
+      var mileage=(g/1e6)*km; // t·km
+      var co2=mileage*TRANSPORT[r.trans].factor; // g
+      var chip=el.querySelector('[data-chip]');
+      var hasData = (g>0 && km>0);
+      el.classList.toggle('active', hasData || !!r.name);
+      chip.classList.toggle('far', km>=3000);
+      chip.querySelector('.big').textContent=fmtMileage(mileage);
+      chip.querySelector('.co2').innerHTML = hasData ? ('CO₂ '+fmtCo2(co2)) : '';
+      if(hasData){
+        totalMileage+=mileage; totalKm+=km; totalCo2+=co2; used++;
+        if(km>farKm){ farKm=km; farName=(r.name? r.name+' · ':'')+(originName(r)||'?'); }
+      }
+    });
+    document.getElementById('tMileage').innerHTML=fmtMileage(totalMileage)+' <small>t·km</small>';
+    document.getElementById('tKm').innerHTML=comma(totalKm)+' <small>km</small>';
+    document.getElementById('tCo2').innerHTML=fmtCo2(totalCo2);
+    document.getElementById('tFar').innerHTML= farKm>=0 ? escapeHtml(farName)+' <small>('+comma(farKm)+'km)</small>' : '–';
+    setVerdict(used, totalKm, totalMileage, farKm);
+    updateMap();
+  }
+
+  function setVerdict(used, totalKm, mileage, farKm){
+    var v=document.getElementById('verdict');
+    if(used===0){
+      v.className='verdict';
+      v.textContent='재료를 적으면 결과가 나타나요. 우리 밥상의 여행을 시작해 볼까요? 🚜';
+      return;
+    }
+    var laps=(totalKm/40075); // 지구 둘레
+    var lapStr = laps>=0.1 ? ('지구를 약 '+laps.toFixed(laps>=1?1:2)+'바퀴 도는 거리') : ('지구 한 바퀴('+comma(40075)+'km)의 일부');
+    if(farKm>=3000){
+      v.className='verdict far';
+      v.innerHTML='🌏 우리 밥상의 재료들이 <b>'+lapStr+'</b>를 달려왔어요! 멀리서 온 먹거리가 많네요. 가까운 곳에서 난 <b>지역 먹거리(로컬푸드)</b>로 바꾸면 푸드 마일리지와 탄소를 줄일 수 있어요. 🌱';
+    } else {
+      v.className='verdict';
+      v.innerHTML='👏 멋져요! 가까운 곳에서 온 먹거리가 많아 푸드 마일리지가 낮아요. (총 이동거리 '+comma(totalKm)+'km) 우리 동네 먹거리는 신선하고 지구에도 좋아요! 🌿';
+    }
+  }
+
+  /* ---------- 지도 ---------- */
+  var map=null, layerGroup=null, mapOk=false, destMarker=null;
+  function initMap(){
+    if(typeof L==='undefined'){ showMapFallback(); return; }
+    try{
+      map=L.map('map',{scrollWheelZoom:false}).setView([20,80],2);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+        maxZoom:18, attribution:'© OpenStreetMap'
+      }).addTo(map);
+      layerGroup=L.layerGroup().addTo(map);
+      mapOk=true;
+      updateMap();
+    }catch(e){ showMapFallback(); }
+  }
+  function showMapFallback(){
+    var h=document.getElementById('mapHolder');
+    h.innerHTML='<div class="map-fallback">🗺️ 지도를 불러오지 못했어요.<br>인터넷이 연결되면 지도가 보여요.<br>지도가 없어도 거리(km)를 직접 적어 계산할 수 있어요!</div>';
+  }
+  function updateMap(){
+    if(!mapOk) return;
+    layerGroup.clearLayers();
+    var pts=[[DEST.lat,DEST.lng]];
+    var destIcon=L.divIcon({className:'',html:'<div style="font-size:26px;line-height:1;transform:translate(-50%,-90%)">🚩</div>',iconSize:[0,0]});
+    L.marker([DEST.lat,DEST.lng],{icon:destIcon}).addTo(layerGroup).bindPopup('<b>'+DEST.n+'</b> (우리 학교)');
+    rows.forEach(function(r){
+      var o=originOf(r); var km=parseFloat(r.km)||0, g=parseFloat(r.g)||0;
+      if(!o || !(km>0)) return;
+      var far = km>=3000;
+      var col = far ? '#E8632A' : '#2E9E5B';
+      var dot=L.circleMarker([o.lat,o.lng],{radius:7,color:'#fff',weight:2,fillColor:col,fillOpacity:1}).addTo(layerGroup);
+      dot.bindPopup('<b>'+escapeHtml(o.n)+'</b><br>'+(r.name?escapeHtml(r.name)+' · ':'')+comma(km)+'km'+(g>0?' · '+comma(g)+'g':''));
+      L.polyline([[o.lat,o.lng],[DEST.lat,DEST.lng]],{color:col,weight:2,opacity:.7,dashArray:'6 6'}).addTo(layerGroup);
+      pts.push([o.lat,o.lng]);
+    });
+    if(pts.length>1){ map.fitBounds(L.latLngBounds(pts).pad(0.25)); }
+    else { map.setView([DEST.lat,DEST.lng],6); }
+  }
+
+  /* ---------- 목적지 선택 ---------- */
+  function buildDest(){
+    var sel=document.getElementById('dest');
+    DEST_PRESETS.forEach(function(d){
+      var o=document.createElement('option'); o.value=d.k; o.textContent=d.n; sel.appendChild(o);
+    });
+    sel.value=DEST.k;
+    sel.addEventListener('change',function(){
+      DEST=DEST_PRESETS.find(function(d){return d.k===sel.value;})||DEST_PRESETS[0];
+      // 원산지가 정해진 줄은 거리 다시 계산
+      document.querySelectorAll('.foodrow').forEach(function(el){
+        var i=+el.dataset.i, o=originOf(rows[i]);
+        if(o){ var km=haversine(DEST,o); rows[i].km=km; rows[i].trans=defaultTransport(km);
+          el.querySelector('[data-f=km]').value=km; el.querySelector('[data-f=trans]').value=rows[i].trans; }
+      });
+      recalc();
+    });
+  }
+
+  /* ---------- 예시 ---------- */
+  function applyExample(list){
+    rows=[];
+    for(var i=0;i<ROW_COUNT;i++){
+      if(i<list.length){
+        var e=list[i], o=BYKEY[e.key];
+        var km=o?haversine(DEST,o):0;
+        rows[i]={name:e.name,originKey:e.key,custom:null,km:km,g:e.g,trans:e.trans||defaultTransport(km)};
+      } else rows[i]={name:"",originKey:"",custom:null,km:"",g:"",trans:"truck"};
+    }
+    buildRows();
+  }
+  var EX_IMPORT=[
+    {name:"밀가루", key:"usa_w",    g:50, trans:"ship"},
+    {name:"설탕",   key:"brazil",   g:20, trans:"ship"},
+    {name:"코코아", key:"ecuador",  g:15, trans:"ship"},
+    {name:"팜유",   key:"indonesia",g:10, trans:"ship"},
+    {name:"아몬드", key:"usa_w",    g:5,  trans:"ship"}
+  ];
+  var EX_LOCAL=[
+    {name:"쌀",       key:"naju",   g:150, trans:"truck"},
+    {name:"배추(김치)",key:"haenam", g:80,  trans:"truck"},
+    {name:"돼지고기", key:"jeonju", g:60,  trans:"truck"},
+    {name:"시금치",   key:"damyang",g:40,  trans:"truck"},
+    {name:"달걀",     key:"yeong",  g:50,  trans:"truck"}
+  ];
+
+  /* ---------- 시작 ---------- */
+  document.getElementById('exImport').addEventListener('click',function(){applyExample(EX_IMPORT);});
+  document.getElementById('exLocal').addEventListener('click',function(){applyExample(EX_LOCAL);});
+  document.getElementById('clearAll').addEventListener('click',clearAll);
+  document.getElementById('printBtn').addEventListener('click',function(){window.print();});
+
+  buildDest();
+  buildRows();
+  initMap();
+})();
+</script>
+</body>
+</html>
